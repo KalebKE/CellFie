@@ -55,15 +55,15 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/master' || env.GRADLE_RAN != 'true' }}
 
-      # Only the plan's test commands: they compile what they test, and the installers below compile
-      # the desktop app.
-      - name: Run the tests this change needs
+      # The plan's builds and tests, run here and not by the action, which would record the pass
+      # before the installers below have had their turn.
+      - name: Build and test what this change needs
         if: steps.affected.outputs.needed == 'true'
         env:
           PLAN_FILE: ${{ steps.affected.outputs.file }}
         run: |
-          commands=$(jq -r '.projects[] | .test_commands[] | @sh' "$PLAN_FILE")
-          if [ -z "$commands" ]; then echo "No tests reach this change."; exit 0; fi
+          commands=$(jq -r '.projects[] | (.build_commands[], .test_commands[]) | @sh' "$PLAN_FILE")
+          if [ -z "$commands" ]; then echo "Nothing for Gradle to do."; exit 0; fi
           echo "GRADLE_RAN=true" >> "$GITHUB_ENV"
           eval "$commands"
 
