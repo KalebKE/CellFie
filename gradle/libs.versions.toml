@@ -1,14 +1,12 @@
 [versions]
 kotlin = "2.2.0"
 compose-multiplatform = "1.8.0"
-agp = "8.10.1"
 koin = "4.1.1"
 coroutines = "1.11.0"
 serialization = "1.7.0"
 lwjgl = "3.3.6"
 okio = "3.9.1"
 turbine = "1.2.0"
-activity-compose = "1.10.1"
 navigation = "2.9.0-alpha03"
 
 [libraries]
@@ -18,7 +16,6 @@ kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotl
 # Coroutines
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
-kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 
 # Serialization
@@ -37,9 +34,6 @@ lwjgl-glfw = { module = "org.lwjgl:lwjgl-glfw", version.ref = "lwjgl" }
 # IO
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 
-# Android
-androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
-
 # Navigation
 navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigation" }
 
@@ -51,5 +45,3 @@ kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref 
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-android-application = { id = "com.android.application", version.ref = "agp" }
-android-library = { id = "com.android.library", version.ref = "agp" }

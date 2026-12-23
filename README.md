@@ -7,7 +7,7 @@
 <h1 align="center">CellFie</h1>
 
 <p align="center">
-A Kotlin Multiplatform cellular automaton explorer for Android, iOS, and Desktop.<br>
+A Kotlin Multiplatform cellular automaton explorer for the desktop.<br>
 Over 300 rules across 14 categories — from Wolfram elementary automata to Turing machines.
 </p>
 
@@ -387,11 +387,8 @@ Random particles wander the grid. When a particle touches the growing crystal cl
 ### Build & Run
 
 ```bash
-# Desktop (JVM)
+# Run the app
 ./gradlew :desktopApp:run
-
-# Android
-./gradlew :androidApp:installDebug
 
 # Run tests
 ./gradlew :shared:desktopTest

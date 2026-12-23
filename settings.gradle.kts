@@ -17,4 +17,3 @@ rootProject.name = "CellFie"
 
 include(":shared")
 include(":desktopApp")
-include(":androidApp")
