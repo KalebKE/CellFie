@@ -9,12 +9,79 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
+  actions: read # to find what an earlier run of the pull request passed
 
 jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      package: ${{ steps.installers.outputs.package }}
+      record: ${{ steps.affected.outputs.record }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # What the change needs, leaving out what already passed for this pull request: after a merge,
+      # the push finds nothing left.
+      - id: affected
+        uses: TracqiTechnology/Skyhook/affected@v0
+        with:
+          tools: gradle
+          run: "false"
+
+      - name: Set up JDK
+        if: steps.affected.outputs.needed == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The cache is saved by a run of master that ran Gradle. The expression is read again when the
+      # job ends, so a run with nothing to do cannot save an empty cache over a good one.
+      - name: Set up Gradle
+        if: steps.affected.outputs.needed == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' || env.GRADLE_RAN != 'true' }}
+
+      # Only the plan's test commands: they compile what they test, and the installers below compile
+      # the desktop app.
+      - name: Run the tests this change needs
+        if: steps.affected.outputs.needed == 'true'
+        env:
+          PLAN_FILE: ${{ steps.affected.outputs.file }}
+        run: |
+          commands=$(jq -r '.projects[] | .test_commands[] | @sh' "$PLAN_FILE")
+          if [ -z "$commands" ]; then echo "No tests reach this change."; exit 0; fi
+          echo "GRADLE_RAN=true" >> "$GITHUB_ENV"
+          eval "$commands"
+
+      # Installers only when what goes into them changed, and not again on the push.
+      - name: Do the installers need building?
+        id: installers
+        env:
+          PLAN_FILE: ${{ steps.affected.outputs.file }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          inputs='^desktopApp/|^shared/src/(common|desktop)Main/|\.gradle\.kts$|^gradle/|gradle\.properties$|^gradlew|^\.github/workflows/desktop-build\.yml$'
+          if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = pull_request ] && jq -r '.changed[]' "$PLAN_FILE" | grep -qE "$inputs"; }; then
+            echo "package=true" >> "$GITHUB_OUTPUT"
+          fi
+
   package-desktop:
     name: ${{ matrix.name }}
+    needs: test
+    if: needs.test.outputs.package == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
 
@@ -83,3 +150,15 @@ jobs:
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact-path }}
           if-no-files-found: error
+
+  # Recorded only once the tests and any installers have passed, so a later run leaves neither out
+  # after a failure.
+  passed:
+    name: Record what passed
+    needs: [test, package-desktop]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.package-desktop.result != 'failure' && needs.test.outputs.record != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: TracqiTechnology/Skyhook/affected/passed@v0
+        with:
+          record: ${{ needs.test.outputs.record }}
