@@ -163,11 +163,11 @@ jobs:
           if-no-files-found: error
 
   # Recorded only once the tests and any installers have passed, so a later run leaves neither out
-  # after a failure.
+  # after a failure, or after a runner that never came.
   passed:
     name: Record what passed
     needs: [test, package-desktop]
-    if: ${{ !cancelled() && needs.test.result == 'success' && needs.package-desktop.result != 'failure' && needs.test.outputs.record != '' }}
+    if: ${{ !cancelled() && needs.test.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.package-desktop.result) && needs.test.outputs.record != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: TracqiTechnology/Skyhook/affected/passed@v0
