@@ -10,12 +10,13 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
   actions: read # to find what an earlier run of the pull request passed
+  pull-requests: read # whether a pushed commit came from one
 
 jobs:
   test:
@@ -66,15 +67,25 @@ jobs:
           echo "GRADLE_RAN=true" >> "$GITHUB_ENV"
           eval "$commands"
 
-      # Installers only when what goes into them changed, and not again on the push.
+      # Installers when what goes into them changed and has not passed: `needed` is false for the
+      # push that lands a tested pull request, and true for a direct push of code or build files.
+      # No build or test reads the icons, so `needed` cannot speak for them: they are built unless
+      # the pushed commit came from a pull request.
       - name: Do the installers need building?
         id: installers
         env:
           PLAN_FILE: ${{ steps.affected.outputs.file }}
+          NEEDED: ${{ steps.affected.outputs.needed }}
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          changed=$(jq -r '.changed[]' "$PLAN_FILE")
+          touched() { grep -qE "$1" <<< "$changed"; }
+          from_pull_request() { [ "$EVENT" = push ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq length)" -gt 0 ]; }
           inputs='^desktopApp/|^shared/src/(common|desktop)Main/|\.gradle\.kts$|^gradle/|gradle\.properties$|^gradlew|^\.github/workflows/desktop-build\.yml$'
-          if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = pull_request ] && jq -r '.changed[]' "$PLAN_FILE" | grep -qE "$inputs"; }; then
+          if [ "$EVENT" = workflow_dispatch ] ||
+             { [ "$NEEDED" = true ] && touched "$inputs"; } ||
+             { touched '^desktopApp/icons/' && ! from_pull_request; }; then
             echo "package=true" >> "$GITHUB_OUTPUT"
           fi
 
