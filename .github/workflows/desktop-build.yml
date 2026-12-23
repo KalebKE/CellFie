@@ -9,12 +9,90 @@ on:
       - master
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
+  actions: read # to find what an earlier run of the pull request passed
+  pull-requests: read # whether a pushed commit came from one
 
 jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      package: ${{ steps.installers.outputs.package }}
+      record: ${{ steps.affected.outputs.record }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # What the change needs, leaving out what already passed for this pull request: after a merge,
+      # the push finds nothing left.
+      - id: affected
+        uses: TracqiTechnology/Skyhook/affected@v0
+        with:
+          tools: gradle
+          run: "false"
+
+      - name: Set up JDK
+        if: steps.affected.outputs.needed == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The cache is saved by a run of master that ran Gradle. The expression is read again when the
+      # job ends, so a run with nothing to do cannot save an empty cache over a good one.
+      - name: Set up Gradle
+        if: steps.affected.outputs.needed == 'true'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/master' || env.GRADLE_RAN != 'true' }}
+
+      # The plan's builds and tests, run here and not by the action, which would record the pass
+      # before the installers below have had their turn.
+      - name: Build and test what this change needs
+        if: steps.affected.outputs.needed == 'true'
+        env:
+          PLAN_FILE: ${{ steps.affected.outputs.file }}
+        run: |
+          commands=$(jq -r '.projects[] | (.build_commands[], .test_commands[]) | @sh' "$PLAN_FILE")
+          if [ -z "$commands" ]; then echo "Nothing for Gradle to do."; exit 0; fi
+          echo "GRADLE_RAN=true" >> "$GITHUB_ENV"
+          eval "$commands"
+
+      # Installers when what goes into them changed and has not passed: `needed` is false for the
+      # push that lands a tested pull request, and true for a direct push of code or build files.
+      # No build or test reads the icons, so `needed` cannot speak for them: they are built unless
+      # the pushed commit came from a pull request.
+      - name: Do the installers need building?
+        id: installers
+        env:
+          PLAN_FILE: ${{ steps.affected.outputs.file }}
+          NEEDED: ${{ steps.affected.outputs.needed }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          changed=$(jq -r '.changed[]' "$PLAN_FILE")
+          touched() { grep -qE "$1" <<< "$changed"; }
+          from_pull_request() { [ "$EVENT" = push ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq length)" -gt 0 ]; }
+          inputs='^desktopApp/|^shared/src/(common|desktop)Main/|\.gradle\.kts$|^gradle/|gradle\.properties$|^gradlew|^\.github/workflows/desktop-build\.yml$'
+          if [ "$EVENT" = workflow_dispatch ] ||
+             { [ "$NEEDED" = true ] && touched "$inputs"; } ||
+             { touched '^desktopApp/icons/' && ! from_pull_request; }; then
+            echo "package=true" >> "$GITHUB_OUTPUT"
+          fi
+
   package-desktop:
     name: ${{ matrix.name }}
+    needs: test
+    if: needs.test.outputs.package == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
 
@@ -83,3 +161,15 @@ jobs:
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact-path }}
           if-no-files-found: error
+
+  # Recorded only once the tests and any installers have passed, so a later run leaves neither out
+  # after a failure, or after a runner that never came.
+  passed:
+    name: Record what passed
+    needs: [test, package-desktop]
+    if: ${{ !cancelled() && needs.test.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.package-desktop.result) && needs.test.outputs.record != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: TracqiTechnology/Skyhook/affected/passed@v0
+        with:
+          record: ${{ needs.test.outputs.record }}
